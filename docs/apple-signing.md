@@ -1,6 +1,6 @@
 # Set up Apple signing for macOS releases
 
-The [desktop workflow](../.github/workflows/desktop.yml) reads six GitHub Actions repository secrets when it signs and notarizes a tagged macOS release. Local test builds and manual runs from a branch skip this step. Tagged releases also require the [desktop updater keys](releasing.md#signed-desktop-updates).
+The [desktop workflow](../.github/workflows/release.yml) reads six GitHub Actions repository secrets when it signs and notarizes a tagged macOS release. Local test builds and manual runs skip this step. Tagged releases also require the [desktop updater keys](releasing.md#signed-desktop-updates).
 
 You need access to an Apple Developer Program team and permission to manage repository secrets. Keep the certificate export and passwords outside the repository. No project `.env` file is needed.
 

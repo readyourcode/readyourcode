@@ -1,9 +1,7 @@
-name: Desktop checks and releases
+name: Desktop release
 
 on:
-  pull_request:
   push:
-    branches: ['**']
     tags: ['v*']
   workflow_dispatch:
 
@@ -31,51 +29,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.13.1
-      - uses: pnpm/action-setup@v4
-      - name: Install Linux build and launch dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libssl-dev librsvg2-dev patchelf libxdo-dev xvfb xauth
-      - name: Set up Rust
-        run: rustup toolchain install 1.90.0 --profile minimal --component clippy,rustfmt
-      - run: rustup override set 1.90.0
-      - name: Remap build paths in release binaries
-        shell: bash
-        run: |
-          home="$HOME"
-          if [[ "$RUNNER_OS" = Windows ]]; then home="$USERPROFILE"; fi
-          echo "RUSTFLAGS=--remap-path-prefix=$home=/build" >> "$GITHUB_ENV"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check --error-on-warnings
-      - run: pnpm test
-      - run: pnpm build
-      - name: Render the sample workspace in Chrome
-        if: runner.os == 'Linux'
-        run: |
-          pnpm preview --host 127.0.0.1 --port 4173 --strictPort &
-          server=$!
-          trap 'kill "$server" || true' EXIT
-          url=http://127.0.0.1:4173/
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS "$url" >/dev/null
-          google-chrome --headless --window-size=1320,870 --virtual-time-budget=4000 \
-            --screenshot="$RUNNER_TEMP/review.png" --dump-dom "$url" > "$RUNNER_TEMP/page.html"
-          grep -q 'class="diff-row"' "$RUNNER_TEMP/page.html"
-          grep -q 'session.ts' "$RUNNER_TEMP/page.html"
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: sample-workspace
-          path: ${{ runner.temp }}/review.png
-          if-no-files-found: error
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - uses: ./.github/actions/desktop-checks
       - name: Check release version
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           version=$(node -p "require('./package.json').version")
@@ -84,21 +40,21 @@ jobs:
           grep -Fx "version = \"$version\"" src-tauri/Cargo.toml
           test -s "docs/releases/$GITHUB_REF_NAME.md"
       - name: Package for testing
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        if: github.event_name == 'workflow_dispatch'
         run: pnpm tauri build --bundles ${{ matrix.bundles }}
       - name: Configure signed updates
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
         run: node scripts/updates.mjs config updater.json
       - name: Package Windows and Linux releases
-        if: runner.os != 'macOS' && startsWith(github.ref, 'refs/tags/')
+        if: runner.os != 'macOS' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --ci --config updater.json --bundles ${{ matrix.bundles }}
       - name: Sign and notarize macOS release
-        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'macOS' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -159,7 +115,7 @@ jobs:
           retention-days: 7
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: desktop
     runs-on: ubuntu-24.04
     permissions:

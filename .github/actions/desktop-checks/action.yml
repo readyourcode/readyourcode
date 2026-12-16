@@ -1,0 +1,50 @@
+name: Desktop checks
+description: Prepare the desktop toolchain and run frontend and Rust checks
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22.13.1
+    - uses: pnpm/action-setup@v4
+    - name: Install Linux build and launch dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libssl-dev librsvg2-dev patchelf libxdo-dev xvfb xauth
+    - name: Set up Rust
+      shell: bash
+      run: rustup toolchain install 1.90.0 --profile minimal --component clippy,rustfmt
+    - shell: bash
+      run: rustup override set 1.90.0
+    - name: Remap build paths in release binaries
+      shell: bash
+      run: |
+        home="$HOME"
+        if [[ "$RUNNER_OS" = Windows ]]; then home="$USERPROFILE"; fi
+        echo "RUSTFLAGS=--remap-path-prefix=$home=/build" >> "$GITHUB_ENV"
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+    - shell: bash
+      run: pnpm check --error-on-warnings
+    - shell: bash
+      run: pnpm test
+    - shell: bash
+      run: pnpm build
+    - name: Render the sample workspace in Chrome
+      if: runner.os == 'Linux'
+      shell: bash
+      run: node scripts/check-sample.mjs "$RUNNER_TEMP/review.png"
+    - uses: actions/upload-artifact@v4
+      if: runner.os == 'Linux'
+      with:
+        name: sample-workspace
+        path: ${{ runner.temp }}/review.png
+        if-no-files-found: error
+    - shell: bash
+      run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+    - shell: bash
+      run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+    - shell: bash
+      run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings

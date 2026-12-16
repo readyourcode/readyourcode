@@ -2,13 +2,13 @@
 
 ## Before the first public release
 
-Enable private vulnerability reporting in the repository's security settings. Restrict who can push version tags. Run **Desktop checks and releases** from the Actions tab before tagging. A manual run from a branch builds test installers and leaves releases untouched.
+Enable private vulnerability reporting in the repository's security settings. Restrict who can push version tags. [CI](../.github/workflows/ci.yml) runs checks on pull requests and pushes to `main`. Run **Desktop release** manually from the Actions tab to build test installers. Manual runs skip signing and release creation even when run against a tag. Only pushes of `v*` tags can create a draft release.
 
-The workflow uses an Apple silicon macOS runner, Windows x64 and Ubuntu x64. It checks the frozen install, Biome, frontend tests, production build, Rust formatting, tests and Clippy. It builds the installers and checks that each app stays running for six seconds. The Linux job also checks the sample diff in Chrome and uploads a screenshot named `sample-workspace`. The Linux and Windows jobs install the packages. The macOS job verifies the disk image and launches the app bundle.
+Both workflows use an Apple silicon macOS runner, Windows x64 and Ubuntu x64. Both check the frozen install, Biome, frontend tests, production build, Rust formatting, tests and Clippy. The [release workflow](../.github/workflows/release.yml) builds the installers and checks that each app stays running for six seconds. The Linux job also checks the sample diff in Chrome and uploads a screenshot named `sample-workspace`. The Linux and Windows jobs install the packages. The macOS job verifies the disk image and launches the app bundle.
 
 ## Signed desktop updates
 
-Use a public GitHub repository with publicly downloadable releases. Tag builds embed the repository's GitHub Releases URL and the updater public key. Branch builds omit both.
+Use a public GitHub repository with publicly downloadable releases. Tag builds embed the repository's GitHub Releases URL and the updater public key. Manual builds omit both.
 
 From the project root in Bash or Zsh, run `source scripts/signing-env.sh --init` once to create a new key pair at `~/.tauri/readyourcode.key` and `~/.tauri/readyourcode.key.pub`. Type or paste a nonempty password and confirm it. Input stays hidden. On macOS, append `--clipboard` to either command to read a single-line password directly from the clipboard without prompting. Check the clipboard contents before initialization and clear it afterward. Back up the key pair and password securely. Existing installations trust this key across releases.
 
