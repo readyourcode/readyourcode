@@ -1,0 +1,188 @@
+name: Desktop checks and releases
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            bundles: app,dmg
+            asset: dmg
+          - os: ubuntu-24.04
+            bundles: deb
+            asset: deb
+          - os: windows-2022
+            bundles: nsis
+            asset: exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.1
+      - uses: pnpm/action-setup@v4
+      - name: Install Linux build and launch dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libssl-dev librsvg2-dev patchelf libxdo-dev xvfb xauth
+      - name: Set up Rust
+        run: rustup toolchain install 1.90.0 --profile minimal --component clippy,rustfmt
+      - run: rustup override set 1.90.0
+      - name: Remap build paths in release binaries
+        shell: bash
+        run: |
+          home="$HOME"
+          if [[ "$RUNNER_OS" = Windows ]]; then home="$USERPROFILE"; fi
+          echo "RUSTFLAGS=--remap-path-prefix=$home=/build" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check --error-on-warnings
+      - run: pnpm test
+      - run: pnpm build
+      - name: Render the sample workspace in Chrome
+        if: runner.os == 'Linux'
+        run: |
+          pnpm preview --host 127.0.0.1 --port 4173 --strictPort &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          url=http://127.0.0.1:4173/
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS "$url" >/dev/null
+          google-chrome --headless --window-size=1320,870 --virtual-time-budget=4000 \
+            --screenshot="$RUNNER_TEMP/review.png" --dump-dom "$url" > "$RUNNER_TEMP/page.html"
+          grep -q 'class="diff-row"' "$RUNNER_TEMP/page.html"
+          grep -q 'session.ts' "$RUNNER_TEMP/page.html"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: sample-workspace
+          path: ${{ runner.temp }}/review.png
+          if-no-files-found: error
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$(node -p "require('./src-tauri/tauri.conf.json').version")" = "$version"
+          grep -Fx "version = \"$version\"" src-tauri/Cargo.toml
+          test -s "docs/releases/$GITHUB_REF_NAME.md"
+      - name: Package for testing
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
+      - name: Configure signed updates
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: node scripts/updates.mjs config updater.json
+      - name: Package Windows and Linux releases
+        if: runner.os != 'macOS' && startsWith(github.ref, 'refs/tags/')
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri build --ci --config updater.json --bundles ${{ matrix.bundles }}
+      - name: Sign and notarize macOS release
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -eu
+          : "${APPLE_CERTIFICATE:?}" "${APPLE_CERTIFICATE_PASSWORD:?}" "${APPLE_SIGNING_IDENTITY:?}"
+          : "${APPLE_ID:?}" "${APPLE_PASSWORD:?}" "${APPLE_TEAM_ID:?}"
+          pnpm tauri build --ci --config updater.json --bundles app,dmg
+          app="src-tauri/target/release/bundle/macos/Read Your Code.app"
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute "$app"
+      - name: Check macOS disk image and launch bundled app
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil verify src-tauri/target/release/bundle/dmg/*.dmg
+          app="src-tauri/target/release/bundle/macos/Read Your Code.app"
+          test -s "$app/Contents/Resources/notices/THIRD-PARTY.txt"
+          "$app/Contents/MacOS/readyourcode" &
+          pid=$!
+          sleep 6
+          kill -0 "$pid"
+          kill "$pid"
+      - name: Install Debian package and launch under Xvfb
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
+          dpkg-deb -c src-tauri/target/release/bundle/deb/*.deb > "$RUNNER_TEMP/contents"
+          grep 'notices/THIRD-PARTY.txt' "$RUNNER_TEMP/contents"
+          xvfb-run -a bash -ec 'readyourcode & pid=$!; sleep 6; kill -0 "$pid"; kill "$pid"'
+      - name: Install NSIS package and launch on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*.exe
+          $dir = Join-Path $env:RUNNER_TEMP 'ryc'
+          $result = Start-Process $installer.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installer failed" }
+          if (!(Test-Path "$dir/notices/THIRD-PARTY.txt")) { throw "Missing notices" }
+          $app = Start-Process "$dir/readyourcode.exe" -PassThru
+          Start-Sleep -Seconds 6
+          if ($app.HasExited) { throw "App exited during startup" }
+          Stop-Process -Id $app.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: |
+            src-tauri/target/release/bundle/*/*.${{ matrix.asset }}
+            src-tauri/target/release/bundle/macos/*.app.tar.gz
+            src-tauri/target/release/bundle/*/*.sig
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: installers
+
+      - name: Create draft release with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir assets
+          find installers -type f -exec mv -t assets {} +
+          node scripts/updates.mjs manifest assets
+          cd assets
+          sha256sum *.dmg *.deb *.exe *.app.tar.gz latest.json > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            --title "Read Your Code $GITHUB_REF_NAME" \
+            --notes-file "../docs/releases/$GITHUB_REF_NAME.md" \
+            *.dmg *.deb *.exe *.app.tar.gz latest.json SHA256SUMS
