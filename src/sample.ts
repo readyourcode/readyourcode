@@ -118,6 +118,37 @@ export const sample: Workspace = {
 -}`,
         },
         {
+          path: "docs/session-refresh.md",
+          status: "A",
+          stage: "Untracked",
+          patch: `@@ -0,0 +1,25 @@
++# Session refresh
++
++Sessions now refresh **before** they expire instead of failing the next request.
++
++## How it works
++
++1. \`getSession()\` loads the session from the store.
++2. Expired sessions are deleted and return \`null\`.
++3. Sessions within \`REFRESH_THRESHOLD\` are refreshed and returned.
++
++| Setting | Default | Notes |
++| --- | --- | --- |
++| \`REFRESH_THRESHOLD\` | 60 s | Window before expiry |
++| \`SESSION_TTL\` | 24 h | Set in \`constants.ts\` |
++
++> Clients using \`legacyAuth\` must migrate before this ships.
++
++\`\`\`ts
++const session = await getSession();
++if (!session) redirect("/login");
++\`\`\`
++
++- [x] Delete expired sessions
++- [x] Refresh near expiry
++- [ ] Add metrics for refresh failures`,
+        },
+        {
           path: "package.json",
           status: "M",
           stage: "Unstaged",

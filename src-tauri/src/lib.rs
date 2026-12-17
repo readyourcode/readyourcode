@@ -74,6 +74,35 @@ async fn read_diff(
 }
 
 #[tauri::command]
+async fn read_file(
+    repo: String,
+    path: String,
+    stage: String,
+    side: String,
+    asset: Option<String>,
+    session: State<'_, Session>,
+) -> Result<tauri::ipc::Response, String> {
+    let file = session
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|data| data.repos.iter().find(|item| item.path == repo))
+        .and_then(|item| {
+            item.files
+                .iter()
+                .find(|f| f.path == path && f.stage == stage)
+        })
+        .cloned()
+        .ok_or("Refresh to reload this change.")?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        git::read(&repo, &file, &side, asset.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
 fn initial_folder() -> Option<String> {
     std::env::args()
         .nth(1)
@@ -92,6 +121,7 @@ pub fn run() {
             scan_folder,
             watch_folder,
             read_diff,
+            read_file,
             initial_folder
         ])
         .run(tauri::generate_context!())

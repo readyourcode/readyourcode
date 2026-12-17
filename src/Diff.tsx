@@ -80,18 +80,20 @@ function highlightedCode(html: string, start: number, end: number) {
   return Array.from(template.content.childNodes, render);
 }
 
-const Code = memo(function Code({
+export const Code = memo(function Code({
   code,
   lang,
   change,
+  max = 1500,
 }: {
   code: string;
   lang: string;
-  change: Replacement;
+  change?: Replacement;
+  max?: number;
 }) {
   const start = change?.start ?? 0;
   const end = change ? code.length - change.tail : 0;
-  if (!hljs.getLanguage(lang) || code.length > 1500) {
+  if (!hljs.getLanguage(lang) || code.length > max) {
     return (
       <code>
         {end > start ? (
