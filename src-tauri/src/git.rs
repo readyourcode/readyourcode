@@ -183,6 +183,98 @@ pub fn scan(root: &str) -> Result<Workspace, String> {
 }
 
 const MAX_PATCH: u64 = 2 * 1024 * 1024;
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+
+// Images, audio and video are compared as files, so their size limit is the
+// one for reading them in full, not the 2 MiB patch limit.
+fn is_media(path: &str) -> bool {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "avif"
+            | "bmp"
+            | "ico"
+            | "mp4"
+            | "m4v"
+            | "mov"
+            | "webm"
+            | "ogv"
+            | "mp3"
+            | "wav"
+            | "ogg"
+            | "oga"
+            | "m4a"
+            | "aac"
+            | "flac"
+            | "opus"
+    )
+}
+
+// Accept only plain repository-relative paths, so a Markdown image cannot read
+// outside the repository through `..`, an absolute path or a drive prefix.
+fn relative(path: &str) -> Result<&Path, String> {
+    let candidate = Path::new(path);
+    if path.is_empty()
+        || !candidate
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err("Files outside the repository cannot be previewed.".into());
+    }
+    Ok(candidate)
+}
+
+/// Read one side of a change: `old` is the version the patch starts from,
+/// `new` the version it produces. `asset` reads another repository file at the
+/// same revision, for images referenced from a Markdown file.
+pub fn read(root: &str, file: &Change, side: &str, asset: Option<&str>) -> Result<Vec<u8>, String> {
+    let dir = Path::new(root);
+    let own = if side == "old" {
+        file.old_path.as_deref().unwrap_or(&file.path)
+    } else {
+        &file.path
+    };
+    let path = asset.unwrap_or(own);
+    relative(path)?;
+    let revision = match (side, file.stage) {
+        ("new", "Staged") => Some(":0"),
+        ("new", _) => None,
+        ("old", "Unstaged") => Some(":0"),
+        ("old", "Staged" | "Conflict") => Some("HEAD"),
+        _ => return Err("This change has no earlier version.".into()),
+    };
+    let Some(revision) = revision else {
+        let base = dir.canonicalize().map_err(|e| e.to_string())?;
+        let full = base
+            .join(path)
+            .canonicalize()
+            .map_err(|_| "This file is not in the working tree.".to_string())?;
+        if !full.starts_with(&base) {
+            return Err("Files outside the repository cannot be previewed.".into());
+        }
+        let meta = fs::metadata(&full).map_err(|e| e.to_string())?;
+        if !meta.is_file() {
+            return Err("Cannot preview this file type.".into());
+        }
+        if meta.len() > MAX_FILE {
+            return Err("File exceeds the 64 MiB preview limit.".into());
+        }
+        return fs::read(&full).map_err(|e| e.to_string());
+    };
+    let object = format!("{revision}:{}", path.replace('\\', "/"));
+    let size = output(dir, &["cat-file", "-s", &object])
+        .map_err(|_| "This version is not available in Git.".to_string())?;
+    let size: u64 = String::from_utf8_lossy(&size).trim().parse().unwrap_or(0);
+    if size > MAX_FILE {
+        return Err("File exceeds the 64 MiB preview limit.".into());
+    }
+    output(dir, &["cat-file", "blob", &object])
+}
 
 pub fn diff(root: &str, file: &Change) -> Result<String, String> {
     let dir = Path::new(root);
@@ -204,7 +296,7 @@ pub fn diff(root: &str, file: &Change) -> Result<String, String> {
         if !meta.is_file() && !meta.is_symlink() {
             return Err("Cannot preview this file type.".into());
         }
-        if meta.len() > MAX_PATCH {
+        if meta.len() > MAX_PATCH && !is_media(&file.path) {
             return Err("File exceeds the 2 MiB preview limit.".into());
         }
         cmd.args(["--no-index", "--", "/dev/null"]);
@@ -369,6 +461,33 @@ mod tests {
                 .unwrap()
                 .contains("-staged\n+draft")
         );
+    }
+
+    #[test]
+    fn reads_both_versions_and_rejects_escapes() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        fs::write(dir.join("a.md"), "before\n").unwrap();
+        fs::write(dir.join("img.png"), [1, 2]).unwrap();
+        commit(dir);
+        fs::write(dir.join("a.md"), "staged\n").unwrap();
+        output(dir, &["add", "a.md"]).unwrap();
+        fs::write(dir.join("a.md"), "draft\n").unwrap();
+        let repo = repository(dir).unwrap();
+        let root = &repo.path;
+        let (staged, unstaged) = (&repo.files[0], &repo.files[1]);
+        assert_eq!(read(root, staged, "old", None).unwrap(), b"before\n");
+        assert_eq!(read(root, staged, "new", None).unwrap(), b"staged\n");
+        assert_eq!(read(root, unstaged, "old", None).unwrap(), b"staged\n");
+        assert_eq!(read(root, unstaged, "new", None).unwrap(), b"draft\n");
+        assert_eq!(
+            read(root, unstaged, "new", Some("img.png")).unwrap(),
+            [1, 2]
+        );
+        for path in ["../x", "/etc/hosts", "a/../../x"] {
+            assert!(read(root, unstaged, "new", Some(path)).is_err());
+        }
     }
 
     #[test]

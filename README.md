@@ -53,6 +53,7 @@ If your current version lacks the updater, install the first updater-enabled rel
 
 1. **Find a change.** Press `/` to filter by path or staging state, then press `Enter` to open the first match. A partially staged file appears twice so you can review what will go into the next commit separately from your later edits.
 2. **Read the diff.** Switch between unified and split views, click a hunk header to collapse it, or press `F` to enter focus mode.
+   Markdown files open as a rendered preview; press `V` or use **Code / Preview** to switch to the diff (SVG files work the same way). Images, video and audio show their before and after versions side by side. Relative images in Markdown load from the repository; remote images are never fetched.
 3. **Mark it reviewed.** Press `R` to check off the change and advance. You can turn off automatic navigation in **Settings** or filter the sidebar to show only unreviewed changes.
 
 Reopen a folder to resume the last repository and change. Review marks and reading position are saved separately for each repository and branch. The app restores checkmarks and scroll position only for matching patches. A brief summary shows how many changes are still reviewed. Choose **Settings → Start fresh** to clear marks and return to the first change on the current branch. Your comments stay intact.
@@ -91,6 +92,7 @@ Use `Ctrl` in place of `⌘` on Windows and Linux.
 | Comment on a file | `C` |
 | Save a comment | `⌘ Enter` |
 | Copy a prompt for the current change | `P` |
+| Switch between code and rendered view (Markdown, SVG) | `V` |
 | Toggle focus mode | `F` |
 | Toggle the sidebar | `B` |
 | Close a dialog or exit focus mode | `Esc` |

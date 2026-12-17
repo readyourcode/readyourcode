@@ -1900,3 +1900,260 @@ dialog .toast {
   font-weight: 500;
   margin-top: 6px;
 }
+
+/* Rendered Markdown, images, video and audio */
+.rendered {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 28px 40px 56px;
+}
+.rendered > .versions {
+  width: max-content;
+  margin: 0 0 20px auto;
+}
+.markdown {
+  font-family: var(--font-sans);
+  font-size: 1.04em;
+  line-height: 1.7;
+  color: var(--code-text);
+  overflow-wrap: break-word;
+  user-select: text;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown :is(p, ul, ol, blockquote, pre, table, details, hr) {
+  margin: 0 0 1em;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.6em 0 0.6em;
+  color: var(--text);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.markdown h1 {
+  font-size: 1.9em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
+}
+.markdown h2 {
+  font-size: 1.45em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
+}
+.markdown h3 {
+  font-size: 1.2em;
+}
+.markdown h4 {
+  font-size: 1em;
+}
+.markdown :is(h5, h6) {
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.markdown :is(ul, ol) {
+  padding-left: 1.8em;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li + li,
+.markdown li > :is(ul, ol) {
+  margin-top: 0.25em;
+}
+.markdown li > :is(ul, ol) {
+  margin-bottom: 0;
+}
+.markdown li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.markdown input[type="checkbox"] {
+  margin-right: 0.5em;
+  vertical-align: -0.1em;
+}
+.markdown a {
+  color: var(--title);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+}
+.markdown strong {
+  color: var(--text);
+  font-weight: 650;
+}
+.markdown blockquote {
+  padding: 0 1em;
+  color: var(--muted);
+  border-left: 3px solid var(--line);
+}
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.8em 0;
+}
+.markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.15em 0.4em;
+  border-radius: 5px;
+  background: var(--stripe);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.markdown pre {
+  padding: 14px 16px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--stripe);
+  border: 1px solid var(--rule);
+  line-height: 1.6;
+}
+.markdown pre code {
+  display: block;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  white-space: pre;
+  font-size: 0.86em;
+}
+.markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.markdown :is(th, td) {
+  padding: 6px 13px;
+  border: 1px solid var(--line);
+}
+.markdown th {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--stripe);
+}
+.markdown tr:nth-child(2n) td {
+  background: var(--stripe);
+}
+.markdown img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+}
+.markdown [align="center"] {
+  text-align: center;
+}
+.markdown details summary {
+  cursor: pointer;
+  color: var(--text);
+}
+.markdown kbd {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+.md-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 0.88em;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+}
+.media {
+  display: grid;
+  gap: 16px;
+  min-height: 100%;
+  padding: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.media.compare {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container (max-width: 700px) {
+  .media.compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.media-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.media-panel figcaption {
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 0.86em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-sans);
+}
+.media-panel figcaption .negative {
+  color: var(--red);
+}
+.media-panel figcaption .positive {
+  color: var(--green);
+}
+.media-stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+  padding: 20px;
+  overflow: auto;
+}
+.media-stage:is(.image, .svg) {
+  --check: color-mix(in srgb, var(--code-text) 7%, transparent);
+  background:
+    repeating-conic-gradient(var(--check) 0 25%, transparent 0 50%) 0 0 / 16px
+    16px;
+}
+.media-image {
+  display: block;
+  max-width: 100%;
+  cursor: zoom-in;
+}
+.media-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  image-rendering: auto;
+}
+.media-image.actual {
+  max-width: none;
+  cursor: zoom-out;
+}
+.media-image.actual img {
+  max-width: none;
+  max-height: none;
+}
+.media-stage video {
+  max-width: 100%;
+  max-height: 70vh;
+  border-radius: 6px;
+  background: #000;
+}
+.media-stage audio {
+  width: min(100%, 480px);
+}
+.media-error {
+  max-width: 48ch;
+  text-align: center;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  overflow-wrap: anywhere;
+}

@@ -6,8 +6,10 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
+  Code2,
   Columns2,
   Copy,
+  Eye,
   FileCheck2,
   FolderGit2,
   FolderOpen,
@@ -24,6 +26,8 @@ import {
   WrapText,
 } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -34,6 +38,7 @@ import {
 import { createPortal } from "react-dom";
 import { Diff } from "./Diff";
 import { Files, statuses } from "./Files";
+import { hasSource, previewKind } from "./media";
 import {
   changeId,
   directory,
@@ -54,6 +59,7 @@ const shortcuts = [
   ["Mark reviewed", "R"],
   ["Add comment", "C"],
   ["Copy file prompt", "P"],
+  ["Code / rendered view", "V"],
   ["Focus mode", "F"],
   ["Toggle sidebar", "B"],
   ["Filter files", "/"],
@@ -62,6 +68,13 @@ const shortcuts = [
   ["Keyboard shortcuts", "?"],
   ["Close dialog / exit focus", "Esc"],
 ];
+// The Markdown renderer is large, so load it only when a preview opens.
+const MarkdownPreview = lazy(() =>
+  import("./Preview").then((m) => ({ default: m.MarkdownPreview })),
+);
+const MediaPreview = lazy(() =>
+  import("./Preview").then((m) => ({ default: m.MediaPreview })),
+);
 const narrow = window.matchMedia("(max-width: 760px)");
 
 export default function App() {
@@ -96,6 +109,7 @@ export default function App() {
     wrap: true,
     advance: true,
     split: false,
+    rendered: true,
   });
   const [theme, setTheme] = useStored<"dark" | "light">("theme", "dark");
   const [codeTheme, setCodeTheme] = useStored("code-theme", "auto");
@@ -156,6 +170,12 @@ export default function App() {
     [preview?.patch],
   );
   const isDone = !!file && reviewed.has(file);
+  const kind = file && previewKind(file.path);
+  const switchable = hasSource(kind);
+  // Older saved settings have no `rendered` key: show the rendering by default.
+  const rendered = !!kind && (!switchable || settings.rendered !== false);
+  const showSource = (source: boolean) =>
+    configure({ ...settings, rendered: !source });
   const isOpen = sidebar && !focus;
   const hasDialog = !!(
     draft ||
@@ -288,6 +308,7 @@ export default function App() {
       if (key === "p") copyFile();
       if (key === "r") reviewFile();
       if (key === "f" && file) setFocus(!focus);
+      if (key === "v" && switchable) showSource(rendered);
       if (key === "escape") {
         setFocus(false);
         if (narrow.matches) setSidebar(false);
@@ -470,43 +491,72 @@ export default function App() {
                 >
                   <Copy />
                 </IconButton>
-                {preview && !preview.error && (
+                {preview && !preview.error && !(rendered && !switchable) && (
                   <div className="stats flex items-center tabular-nums">
                     <span className="positive">+{plus}</span>
                     <span className="negative">−{minus}</span>
                   </div>
                 )}
-                <fieldset
-                  className="modes ml-auto flex items-center"
-                  aria-label="Diff layout"
-                >
-                  <IconButton
-                    label="Unified diff"
-                    active={!settings.split}
-                    onClick={() => configure({ ...settings, split: false })}
+                {switchable && (
+                  <fieldset
+                    className="modes ml-auto flex items-center"
+                    aria-label="View (V)"
                   >
-                    <Rows2 />
-                    <span>Unified</span>
-                  </IconButton>
-                  <IconButton
-                    label="Split diff"
-                    active={settings.split}
-                    onClick={() => configure({ ...settings, split: true })}
-                  >
-                    <Columns2 />
-                    <span>Split</span>
-                  </IconButton>
-                </fieldset>
-                <span className="separator" />
-                <IconButton
-                  label="Wrap long lines"
-                  active={settings.wrap}
-                  onClick={() =>
-                    configure({ ...settings, wrap: !settings.wrap })
-                  }
-                >
-                  <WrapText />
-                </IconButton>
+                    <IconButton
+                      label="Show code changes (V)"
+                      active={!rendered}
+                      onClick={() => showSource(true)}
+                    >
+                      <Code2 />
+                      <span>Code</span>
+                    </IconButton>
+                    <IconButton
+                      label="Show rendered file (V)"
+                      active={rendered}
+                      onClick={() => showSource(false)}
+                    >
+                      <Eye />
+                      <span>{kind === "markdown" ? "Preview" : "Image"}</span>
+                    </IconButton>
+                  </fieldset>
+                )}
+                {!rendered && (
+                  <>
+                    {switchable && <span className="separator" />}
+                    <fieldset
+                      className={`modes flex items-center${switchable ? "" : " ml-auto"}`}
+                      aria-label="Diff layout"
+                    >
+                      <IconButton
+                        label="Unified diff"
+                        active={!settings.split}
+                        onClick={() => configure({ ...settings, split: false })}
+                      >
+                        <Rows2 />
+                        <span>Unified</span>
+                      </IconButton>
+                      <IconButton
+                        label="Split diff"
+                        active={settings.split}
+                        onClick={() => configure({ ...settings, split: true })}
+                      >
+                        <Columns2 />
+                        <span>Split</span>
+                      </IconButton>
+                    </fieldset>
+                    <span className="separator" />
+                    <IconButton
+                      label="Wrap long lines"
+                      active={settings.wrap}
+                      onClick={() =>
+                        configure({ ...settings, wrap: !settings.wrap })
+                      }
+                    >
+                      <WrapText />
+                    </IconButton>
+                  </>
+                )}
+                {rendered && !switchable && <span className="ml-auto" />}
                 <IconButton
                   label={focus ? "Exit focus mode (F)" : "Focus mode (F)"}
                   onClick={() => setFocus(!focus)}
@@ -522,7 +572,7 @@ export default function App() {
                 style={{ fontSize: settings.size }}
                 // biome-ignore lint/a11y/noNoninteractiveTabindex: the scrollable diff needs keyboard focus for Page Up and Page Down.
                 tabIndex={0}
-                aria-label="Git diff"
+                aria-label={rendered ? "Rendered file" : "Git diff"}
               >
                 <button
                   type="button"
@@ -536,6 +586,25 @@ export default function App() {
                 )}
                 {!preview ? (
                   <output className="empty">Reading diff…</output>
+                ) : rendered && kind ? (
+                  <Suspense
+                    fallback={<output className="empty">Rendering…</output>}
+                  >
+                    {kind === "markdown" ? (
+                      <MarkdownPreview
+                        key={preview.hash}
+                        repo={repo}
+                        file={file}
+                      />
+                    ) : (
+                      <MediaPreview
+                        key={preview.hash}
+                        repo={repo}
+                        file={file}
+                        kind={kind}
+                      />
+                    )}
+                  </Suspense>
                 ) : rows.length ? (
                   <Diff
                     rows={rows}
